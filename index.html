@@ -501,7 +501,8 @@ function parseBatch(txt){
     if(!(amount>0)){out.push({raw,err:"Importe raro"});continue}
     const concept=String(p[2]).trim().slice(0,40);
     const dup=D.tx.some(t=>t.date===date&&Math.abs(t.amount-amount)<0.005&&normTxt(t.concept)===normTxt(concept));
-    out.push({date,amount,concept,type,dup});
+    const an=normTxt(p[4]||""),acc=an?D.accounts.find(a=>normTxt(a.name)===an)||D.accounts.find(a=>normTxt(a.name).includes(an)||an.includes(normTxt(a.name))):null;
+    out.push({date,amount,concept,type,dup,accountId:acc?acc.id:null,accTxt:p[4]?String(p[4]).trim():""});
   }
   return out;
 }
@@ -510,13 +511,13 @@ function pasteSheet(){
   ed={kind:"paste",rows:[]};
   openSheet(`<h2>📸 Pegar gastos</h2><p class="note">Pega el bloque que te pasó Claude con los gastos de tus fotos.</p>
   <textarea id="ps-txt" rows="6" placeholder="14/12 | 12,50 | Mercadona | boludo" style="font-size:13px"></textarea>
-  <div class="field" style="margin-top:10px"><label>Sale de</label><select id="ps-acc">${accOptions(D.lastAcc||D.accounts[0].id)}</select></div>
+  <div class="field" style="margin-top:10px"><label>Cuenta si la línea no dice ninguna</label><select id="ps-acc">${accOptions(D.lastAcc||D.accounts[0].id)}</select></div>
   <div id="ps-prev"></div>
   <button class="btn" data-act="paste-ok" id="ps-ok">Cargar</button><button class="btn sec" data-act="close">Cancelar</button>`);
   const upd=()=>{
     const rows=ed.rows=parseBatch($("#ps-txt").value),ok=rows.filter(r=>!r.err&&!r.dup);
     const c=accCur(accById($("#ps-acc").value));
-    $("#ps-prev").innerHTML=rows.length?`<div class="list" style="margin:6px 0 4px">${rows.map(r=>r.err?`<div class="item" style="--c:var(--red)"><span class="ic">⚠️</span><span class="mid"><b>${esc(r.raw)}</b><span>${r.err} · no se carga</span></span></div>`:`<div class="item" style="--c:${TYPES[r.type].c};${r.dup?"opacity:.45":""}"><span class="ic">${TYPES[r.type].e}</span><span class="mid"><b>${esc(r.concept||TYPES[r.type].label)}</b><span>${esc(dayLabel(r.date))} · ${TYPES[r.type].label}${r.dup?" · ya estaba, se salta":""}</span></span><span class="amt ${r.type==="ingreso"?"pos":"neg"}">${r.type==="ingreso"?"+":"−"}${fmt(r.amount,c)}</span></div>`).join("")}</div>`:"";
+    $("#ps-prev").innerHTML=rows.length?`<div class="list" style="margin:6px 0 4px">${rows.map(r=>r.err?`<div class="item" style="--c:var(--red)"><span class="ic">⚠️</span><span class="mid"><b>${esc(r.raw)}</b><span>${r.err} · no se carga</span></span></div>`:`<div class="item" style="--c:${TYPES[r.type].c};${r.dup?"opacity:.45":""}"><span class="ic">${TYPES[r.type].e}</span><span class="mid"><b>${esc(r.concept||TYPES[r.type].label)}</b><span>${esc(dayLabel(r.date))} · ${TYPES[r.type].label} · ${esc(r.accountId?accName(r.accountId):accName($("#ps-acc").value)+(r.accTxt?" ("+r.accTxt+" no existe)":""))}${r.dup?" · ya estaba, se salta":""}</span></span><span class="amt ${r.type==="ingreso"?"pos":"neg"}">${r.type==="ingreso"?"+":"−"}${fmt(r.amount,r.accountId?accCur(accById(r.accountId)):c)}</span></div>`).join("")}</div>`:"";
     $("#ps-ok").textContent=ok.length?`Cargar ${ok.length} movimiento${ok.length>1?"s":""}`:"Cargar";
   };
   $("#ps-txt").addEventListener("input",upd);$("#ps-acc").addEventListener("change",upd);
@@ -525,7 +526,7 @@ function pasteSheet(){
 function pasteSave(){
   const ok=(ed.rows||[]).filter(r=>!r.err&&!r.dup);if(!ok.length)return toast("No hay nada nuevo para cargar");
   const accountId=$("#ps-acc").value,ts=Date.now();
-  ok.forEach((r,i)=>D.tx.push({id:uid(),ts:ts+i,type:r.type,amount:r.amount,date:r.date,accountId,concept:r.concept}));
+  ok.forEach((r,i)=>D.tx.push({id:uid(),ts:ts+i,type:r.type,amount:r.amount,date:r.date,accountId:r.accountId||accountId,concept:r.concept}));
   D.lastAcc=accountId;save();closeSheet();render();toast(`${ok.length} cargado${ok.length>1?"s":""} ✓`);
 }
 
