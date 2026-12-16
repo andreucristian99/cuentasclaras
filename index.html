@@ -130,11 +130,12 @@ const TYPES={
   ingreso:{label:"Ingreso",plural:"Ingresos",c:"#3ecf8e",e:"💰",sign:1},
   fijo:{label:"Gasto fijo",plural:"Gastos fijos",c:"#6ea8ff",e:"🏠",sign:-1},
   boludo:{label:"Gasto boludo",plural:"Gastos boludos",c:"#ff6b8b",e:"🍔",sign:-1},
+  ocio:{label:"Ocio",plural:"Ocio",c:"#ff9f43",e:"🎉",sign:-1},
   sub:{label:"Suscripción",plural:"Suscripciones",c:"#b48cff",e:"📺",sign:-1},
   ahorro:{label:"A ahorros",plural:"Ahorros",c:"#ffd166",e:"🐷",sign:-1},
   retiro:{label:"Sacado de ahorros",plural:"Sacado de ahorros",c:"#ffd166",e:"↩️",sign:1}
 };
-const ADD_TYPES=["boludo","fijo","sub","ingreso","ahorro"];
+const ADD_TYPES=["boludo","ocio","fijo","sub","ingreso","ahorro"];
 
 /* ---------- storage (falls back to memory) ---------- */
 const mem={};
@@ -198,7 +199,7 @@ function usedCurs(){const l=[curCode()];for(const a of D.accounts){const c=accCu
 const isMulti=()=>usedCurs().length>1;
 function savingsBal(c){c=c||curCode();let s=c===curCode()?(+D.savingsInitial||0):0;for(const t of D.tx){if(txCur(t)!==c||isFut(t))continue;if(t.type==="ahorro")s+=t.amount;else if(t.type==="retiro")s-=t.amount}return s}
 const available=c=>{c=c||curCode();return D.accounts.filter(a=>accCur(a)===c).reduce((s,a)=>s+accBalance(a),0)};
-function monthSum(m,c){c=c||curCode();const r={ingreso:0,fijo:0,boludo:0,sub:0,ahorro:0,retiro:0};for(const t of D.tx)if(t.date.slice(0,7)===m&&txCur(t)===c)r[t.type]+=t.amount;return r}
+function monthSum(m,c){c=c||curCode();const r={ingreso:0,fijo:0,boludo:0,ocio:0,sub:0,ahorro:0,retiro:0};for(const t of D.tx)if(t.date.slice(0,7)===m&&txCur(t)===c)r[t.type]+=t.amount;return r}
 /* sum a list of [amount,currency] into "1.000 € + 20 US$" */
 function fmtMix(items,signed){const by={};for(const [n,c] of items)by[c]=(by[c]||0)+n;const ks=usedCurs().filter(c=>c in by&&Math.abs(by[c])>0.004);if(!ks.length)return fmt(0);return ks.map(c=>(signed?(by[c]>=0?"+":"−"):"")+fmt(signed?Math.abs(by[c]):by[c],c)).join(" · ")}
 const sumCur=()=>usedCurs().includes(S.sumCur)?S.sumCur:curCode();
@@ -277,9 +278,9 @@ function txItem(t){
 
 function vInicio(){
   const SC=sumCur(),av=available(),sv=savingsBal(),m=monthSum(S.month,SC),multi=isMulti();
-  const gastos=m.fijo+m.boludo+m.sub,netAh=m.ahorro-m.retiro,libre=m.ingreso-gastos-netAh;
+  const gastos=m.fijo+m.boludo+m.ocio+m.sub,netAh=m.ahorro-m.retiro,libre=m.ingreso-gastos-netAh;
   const base=Math.max(m.ingreso,gastos+Math.max(netAh,0),1);
-  const seg=["fijo","boludo","sub"].map(k=>`<i style="width:${m[k]/base*100}%;background:${TYPES[k].c}"></i>`).join("")+(netAh>0?`<i style="width:${netAh/base*100}%;background:${TYPES.ahorro.c}"></i>`:"");
+  const seg=["fijo","boludo","ocio","sub"].map(k=>`<i style="width:${m[k]/base*100}%;background:${TYPES[k].c}"></i>`).join("")+(netAh>0?`<i style="width:${netAh/base*100}%;background:${TYPES.ahorro.c}"></i>`:"");
   const isCur=S.month===curMonth();
   const fut=S.month>curMonth();
   const pend=isCur?D.recurring.filter(r=>!paidIn(r,S.month)).sort((a,b)=>(a.day||0)-(b.day||0)):[];
@@ -291,12 +292,12 @@ function vInicio(){
   `<div class="sect">Resumen del mes</div>`+monthNav()+(fut?`<p class="note" style="margin:-4px 4px 10px">Mes futuro: lo que apuntes aquí queda como <b>previsto</b> y no toca tu saldo hasta que llegue la fecha.</p>`:"")+
   (multi?`<div class="chips">${usedCurs().map(c=>`<button class="chip ${SC===c?"on":""}" data-act="sumcur" data-c="${c}">${CUR[c].flag} ${CUR[c].sym}</button>`).join("")}</div>`:"")+
   `<div class="grid">
-    ${["ingreso","fijo","boludo","sub"].map(k=>`<div class="stat" style="--c:${TYPES[k].c}"><span>${TYPES[k].plural}</span><b>${fmt(m[k],SC)}</b></div>`).join("")}
+    ${["ingreso","fijo","boludo","ocio","sub"].map(k=>`<div class="stat" style="--c:${TYPES[k].c}"><span>${TYPES[k].plural}</span><b>${fmt(m[k],SC)}</b></div>`).join("")}
     <div class="stat" style="--c:${TYPES.ahorro.c}"><span>Ahorrado</span><b>${fmt(netAh,SC)}</b></div>
-    <div class="stat" style="--c:${libre>=0?"var(--green)":"var(--red)"}"><span>${libre>=0?"Te sobra":"Te pasaste"}</span><b>${fmt(Math.abs(libre),SC)}</b></div>
+    <div class="stat wide" style="--c:${libre>=0?"var(--green)":"var(--red)"}"><span>${libre>=0?"Te sobra":"Te pasaste"}</span><b>${fmt(Math.abs(libre),SC)}</b></div>
   </div>
   <div class="card" style="margin-top:10px"><div style="display:flex;justify-content:space-between;font-size:14px"><span class="note">Gastado de lo que entró</span><b>${m.ingreso>0?Math.round((gastos+Math.max(netAh,0))/m.ingreso*100)+"%":"—"}</b></div><div class="bar">${seg}</div>
-  <div class="legend">${["fijo","boludo","sub"].map(k=>`<em style="--c:${TYPES[k].c}">${TYPES[k].plural}</em>`).join("")}<em style="--c:${TYPES.ahorro.c}">Ahorros</em></div></div>`+
+  <div class="legend">${["fijo","boludo","ocio","sub"].map(k=>`<em style="--c:${TYPES[k].c}">${TYPES[k].plural}</em>`).join("")}<em style="--c:${TYPES.ahorro.c}">Ahorros</em></div></div>`+
   (pend.length?`<div class="sect">Pendientes este mes <button data-act="nav" data-v="fijos">Ver todos</button></div><div class="list">${pend.map(recItem).join("")}</div>`:"")+
   `<div class="sect">Últimos movimientos <button data-act="nav" data-v="movs">Ver todos</button></div>`+
   (D.accounts.length?`<button class="btn sec" data-act="paste" style="margin:0 0 10px">📸 Pegar gastos de Claude</button>`:"")+
@@ -306,7 +307,7 @@ function vInicio(){
 function vMovs(){
   const all=sortTx(D.tx.filter(t=>t.date.slice(0,7)===S.month));
   const f=S.filter==="todos"?all:all.filter(t=>S.filter==="ahorro"?(t.type==="ahorro"||t.type==="retiro"):t.type===S.filter);
-  const chips=[["todos","Todos",""]].concat(["ingreso","fijo","boludo","sub","ahorro"].map(k=>[k,TYPES[k].plural,TYPES[k].c]));
+  const chips=[["todos","Todos",""]].concat(["ingreso","fijo","boludo","ocio","sub","ahorro"].map(k=>[k,TYPES[k].plural,TYPES[k].c]));
   let groups="",lastD=null;
   for(const t of f){if(t.date!==lastD){groups+=`<div class="dayhead">${esc(dayLabel(t.date))}</div>`;lastD=t.date}groups+=txItem(t)}
   const totTxt=fmtMix(f.map(t=>[TYPES[t.type].sign*t.amount,txCur(t)]),true);
@@ -481,7 +482,7 @@ function importSheet(){
 
 /* ---------- pegar gastos en tanda ---------- */
 /* una línea por movimiento: fecha | importe | concepto | tipo */
-const TYPE_ALIAS={boludo:"boludo",boludos:"boludo",gasto:"boludo",variable:"boludo",fijo:"fijo",fijos:"fijo",sub:"sub",suscripcion:"sub",suscripciones:"sub",ingreso:"ingreso",ingresos:"ingreso",ahorro:"ahorro",ahorros:"ahorro"};
+const TYPE_ALIAS={boludo:"boludo",boludos:"boludo",gasto:"boludo",variable:"boludo",fijo:"fijo",fijos:"fijo",ocio:"ocio",salida:"ocio",salidas:"ocio",regalo:"ocio",regalos:"ocio",sub:"sub",suscripcion:"sub",suscripciones:"sub",ingreso:"ingreso",ingresos:"ingreso",ahorro:"ahorro",ahorros:"ahorro"};
 const normTxt=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").trim();
 function parseDate(s){
   s=String(s||"").trim();let m;
