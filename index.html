@@ -299,6 +299,7 @@ function vInicio(){
   <div class="legend">${["fijo","boludo","sub"].map(k=>`<em style="--c:${TYPES[k].c}">${TYPES[k].plural}</em>`).join("")}<em style="--c:${TYPES.ahorro.c}">Ahorros</em></div></div>`+
   (pend.length?`<div class="sect">Pendientes este mes <button data-act="nav" data-v="fijos">Ver todos</button></div><div class="list">${pend.map(recItem).join("")}</div>`:"")+
   `<div class="sect">Últimos movimientos <button data-act="nav" data-v="movs">Ver todos</button></div>`+
+  (D.accounts.length?`<button class="btn sec" data-act="paste" style="margin:0 0 10px">📸 Pegar gastos de Claude</button>`:"")+
   (last.length?`<div class="list">${last.map(txItem).join("")}</div>`:`<div class="list"><div class="empty">Nada registrado este mes. Toca <b>+</b> para apuntar un gasto.</div></div>`);
 }
 
@@ -311,6 +312,7 @@ function vMovs(){
   const totTxt=fmtMix(f.map(t=>[TYPES[t.type].sign*t.amount,txCur(t)]),true);
   return topBar("Movimientos",`${f.length} en ${esc(monthName(S.month))}`)+monthNav()+
   `<div class="chips">${chips.map(c=>`<button class="chip ${S.filter===c[0]?"on":""}" style="${c[2]?"--c:"+c[2]:""}" data-act="filter" data-f="${c[0]}">${c[1]}</button>`).join("")}</div>`+
+  (D.accounts.length?`<button class="btn sec" data-act="paste" style="margin:0 0 10px">📸 Pegar gastos de Claude</button>`:"")+
   (f.length?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px"><span class="note">Total</span><b style="text-align:right">${totTxt}</b></div><div class="list">${groups}</div>`:`<div class="list"><div class="empty">No hay movimientos aquí.</div></div>`);
 }
 
@@ -477,6 +479,56 @@ function importSheet(){
   $("#impf").addEventListener("change",e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$("#imp").value=r.result};r.readAsText(f)});
 }
 
+/* ---------- pegar gastos en tanda ---------- */
+/* una línea por movimiento: fecha | importe | concepto | tipo */
+const TYPE_ALIAS={boludo:"boludo",boludos:"boludo",gasto:"boludo",variable:"boludo",fijo:"fijo",fijos:"fijo",sub:"sub",suscripcion:"sub",suscripciones:"sub",ingreso:"ingreso",ingresos:"ingreso",ahorro:"ahorro",ahorros:"ahorro"};
+const normTxt=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").trim();
+function parseDate(s){
+  s=String(s||"").trim();let m;
+  if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))return m[1]+"-"+pad2(m[2])+"-"+pad2(m[3]);
+  if(m=s.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/)){let y=m[3]?+m[3]:+todayStr().slice(0,4);if(y<100)y+=2000;return y+"-"+pad2(m[2])+"-"+pad2(m[1])}
+  return null;
+}
+function parseBatch(txt){
+  const out=[];
+  for(let raw of String(txt||"").split(/\r?\n/)){
+    raw=raw.replace(/^[\s\-•*]+/,"").trim();if(!raw||raw.startsWith("#"))continue;
+    const p=raw.split(/\s*[|;\t]\s*/);
+    if(p.length<3){out.push({raw,err:"Faltan datos"});continue}
+    const date=parseDate(p[0]),amount=parseAmt(String(p[1]).replace(/[−-]/g,"").replace(/US\$|\$|€/g,""));
+    const type=TYPE_ALIAS[normTxt(p[3]||"boludo")]||"boludo";
+    if(!date){out.push({raw,err:"Fecha rara"});continue}
+    if(!(amount>0)){out.push({raw,err:"Importe raro"});continue}
+    const concept=String(p[2]).trim().slice(0,40);
+    const dup=D.tx.some(t=>t.date===date&&Math.abs(t.amount-amount)<0.005&&normTxt(t.concept)===normTxt(concept));
+    out.push({date,amount,concept,type,dup});
+  }
+  return out;
+}
+function pasteSheet(){
+  if(!D.accounts.length){accountSheet(null,true);return}
+  ed={kind:"paste",rows:[]};
+  openSheet(`<h2>📸 Pegar gastos</h2><p class="note">Pega el bloque que te pasó Claude con los gastos de tus fotos.</p>
+  <textarea id="ps-txt" rows="6" placeholder="14/12 | 12,50 | Mercadona | boludo" style="font-size:13px"></textarea>
+  <div class="field" style="margin-top:10px"><label>Sale de</label><select id="ps-acc">${accOptions(D.lastAcc||D.accounts[0].id)}</select></div>
+  <div id="ps-prev"></div>
+  <button class="btn" data-act="paste-ok" id="ps-ok">Cargar</button><button class="btn sec" data-act="close">Cancelar</button>`);
+  const upd=()=>{
+    const rows=ed.rows=parseBatch($("#ps-txt").value),ok=rows.filter(r=>!r.err&&!r.dup);
+    const c=accCur(accById($("#ps-acc").value));
+    $("#ps-prev").innerHTML=rows.length?`<div class="list" style="margin:6px 0 4px">${rows.map(r=>r.err?`<div class="item" style="--c:var(--red)"><span class="ic">⚠️</span><span class="mid"><b>${esc(r.raw)}</b><span>${r.err} · no se carga</span></span></div>`:`<div class="item" style="--c:${TYPES[r.type].c};${r.dup?"opacity:.45":""}"><span class="ic">${TYPES[r.type].e}</span><span class="mid"><b>${esc(r.concept||TYPES[r.type].label)}</b><span>${esc(dayLabel(r.date))} · ${TYPES[r.type].label}${r.dup?" · ya estaba, se salta":""}</span></span><span class="amt ${r.type==="ingreso"?"pos":"neg"}">${r.type==="ingreso"?"+":"−"}${fmt(r.amount,c)}</span></div>`).join("")}</div>`:"";
+    $("#ps-ok").textContent=ok.length?`Cargar ${ok.length} movimiento${ok.length>1?"s":""}`:"Cargar";
+  };
+  $("#ps-txt").addEventListener("input",upd);$("#ps-acc").addEventListener("change",upd);
+  setTimeout(()=>{const i=$("#ps-txt");i&&i.focus()},250);
+}
+function pasteSave(){
+  const ok=(ed.rows||[]).filter(r=>!r.err&&!r.dup);if(!ok.length)return toast("No hay nada nuevo para cargar");
+  const accountId=$("#ps-acc").value,ts=Date.now();
+  ok.forEach((r,i)=>D.tx.push({id:uid(),ts:ts+i,type:r.type,amount:r.amount,date:r.date,accountId,concept:r.concept}));
+  D.lastAcc=accountId;save();closeSheet();render();toast(`${ok.length} cargado${ok.length>1?"s":""} ✓`);
+}
+
 /* ================= ACTIONS ================= */
 function act(a,el){
   const id=el&&el.dataset.id;
@@ -504,6 +556,8 @@ function act(a,el){
       {const lab=$("#f-acc").parentElement.querySelector("label");lab.textContent=ed.type==="ingreso"?"Entra en":"Sale de";$("#f-con").placeholder=ed.type==="ingreso"?"Ej: Asesoría Juan, nómina…":"Ej: Burger, Uber, ropa…"}break;
     case "edit-tx":txSheet(D.tx.find(t=>t.id===id));break;
     case "tx-save":txSave();break;
+    case "paste":pasteSheet();break;
+    case "paste-ok":pasteSave();break;
     case "tx-del":confirmBox("¿Eliminar este movimiento?","Eliminar",()=>{D.tx=D.tx.filter(t=>t.id!==ed.id);save();render();toast("Eliminado")});break;
     /* accounts */
     case "new-acc":accountSheet(null,!D.accounts.length);break;
