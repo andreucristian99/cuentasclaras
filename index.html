@@ -198,7 +198,7 @@ function loadData(id){let d;try{d=Object.assign(blank(),JSON.parse(store.get("cc
 function save(){if(P)store.set("cc_data_"+P.id,JSON.stringify(D))}
 
 /* ---------- calculations ---------- */
-const accName=id=>{const a=D.accounts.find(a=>a.id===id);return a?a.name:"—"};
+const accName=id=>{if(!id)return "Aparte (fuera de tus cuentas)";const a=D.accounts.find(a=>a.id===id);return a?a.name:"—"};
 const isFut=t=>t.date>todayStr();
 function accBalance(a){let b=+a.initial||0;for(const t of D.tx){if(t.accountId!==a.id||isFut(t))continue;b+=TYPES[t.type].sign*t.amount}return b}
 const accById=id=>D.accounts.find(a=>a.id===id);
@@ -379,7 +379,7 @@ function txSheet(tx,preType){
   <div class="chips" id="tchips">${types.map(k=>`<button class="chip ${ed.type===k?"on":""}" style="--c:${TYPES[k].c}" data-act="tchip" data-t="${k}">${TYPES[k].e} ${TYPES[k].label}</button>`).join("")}</div>
   <div class="field"><input id="f-amt" class="amtin" inputmode="decimal" placeholder="${ph(accCur(accById(tx?tx.accountId:(D.lastAcc||D.accounts[0].id))))}" value="${tx?amtStr(tx.amount):""}"></div>
   <div class="field"><label>Concepto</label><input id="f-con" placeholder="${ed.type==="ingreso"?"Ej: Asesoría Juan, nómina…":"Ej: Burger, Uber, ropa…"}" maxlength="40" value="${esc(tx?tx.concept:"")}"></div>
-  <div class="row2"><div class="field"><label>${ed.type==="ingreso"||ed.type==="retiro"?"Entra en":"Sale de"}</label><select id="f-acc">${accOptions(tx?tx.accountId:(D.lastAcc||D.accounts[0].id))}</select></div>
+  <div class="row2"><div class="field"><label>${ed.type==="ingreso"||ed.type==="retiro"?"Entra en":"Sale de"}</label><select id="f-acc"><option value="" id="f-none" ${(tx?!tx.accountId:ed.type==="ahorro")?"selected":""} ${ed.type==="ahorro"||ed.type==="retiro"?"":"hidden disabled"}>${ed.type==="retiro"?"Ninguna (aparte)":"Ninguna (aparte)"}</option>${accOptions((tx?!tx.accountId:ed.type==="ahorro")?"":tx?tx.accountId:(D.lastAcc||D.accounts[0].id))}</select></div>
   <div class="field"><label>Fecha</label><input id="f-date" type="date" value="${tx?tx.date:(S.month===curMonth()?todayStr():S.month+"-01")}"></div></div>
   <button class="btn" data-act="tx-save">Guardar</button>
   ${tx?`<button class="btn danger" data-act="tx-del">Eliminar</button>`:`<button class="btn sec" data-act="close">Cancelar</button>`}`);
@@ -388,10 +388,11 @@ function txSheet(tx,preType){
 }
 function txSave(){
   const amount=parseAmt($("#f-amt").value);if(!(amount>0))return toast("Pon un importe");
-  const date=$("#f-date").value||todayStr(),accountId=$("#f-acc").value,concept=$("#f-con").value.trim();
+  const date=$("#f-date").value||todayStr(),accountId=$("#f-acc").value||null,concept=$("#f-con").value.trim();
+  if(!accountId&&ed.type!=="ahorro"&&ed.type!=="retiro")return toast("Elige una cuenta");
   if(ed.id){const t=D.tx.find(t=>t.id===ed.id);Object.assign(t,{type:ed.type,amount,date,accountId,concept})}
   else D.tx.push({id:uid(),ts:Date.now(),type:ed.type,amount,date,accountId,concept});
-  D.lastAcc=accountId;save();closeSheet();render();toast(ed.id?"Actualizado ✓":`${TYPES[ed.type].label} apuntado ✓`);
+  if(accountId)D.lastAcc=accountId;save();closeSheet();render();toast(ed.id?"Actualizado ✓":`${TYPES[ed.type].label} apuntado ✓`);
 }
 
 function accountSheet(a,first){
@@ -613,7 +614,7 @@ function act(a,el){
     /* tx */
     case "add":txSheet(null,S.view==="ahorros"?"ahorro":null);break;
     case "tchip":ed.type=el.dataset.t;document.querySelectorAll("#tchips .chip").forEach(c=>c.classList.toggle("on",c.dataset.t===ed.type));
-      {const lab=$("#f-acc").parentElement.querySelector("label");lab.textContent=ed.type==="ingreso"?"Entra en":"Sale de";$("#f-con").placeholder=ed.type==="ingreso"?"Ej: Asesoría Juan, nómina…":"Ej: Burger, Uber, ropa…"}break;
+      {const sv=ed.type==="ahorro"||ed.type==="retiro",o=$("#f-none"),se=$("#f-acc");o.hidden=o.disabled=!sv;if(!sv&&se.value==="")se.value=se.options[1].value;if(ed.type==="ahorro"&&!ed.id)se.value="";const lab=$("#f-acc").parentElement.querySelector("label");lab.textContent=ed.type==="ingreso"?"Entra en":"Sale de";$("#f-con").placeholder=ed.type==="ingreso"?"Ej: Asesoría Juan, nómina…":"Ej: Burger, Uber, ropa…"}break;
     case "edit-tx":txSheet(D.tx.find(t=>t.id===id));break;
     case "tx-save":txSave();break;
     case "paste":pasteSheet();break;
