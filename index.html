@@ -153,6 +153,8 @@ const store={
   set(k,v){mem[k]=v;try{localStorage.setItem(k,v)}catch(e){}dbPush(k)},
   del(k){mem[k]=null;delete mem[k];try{localStorage.removeItem(k)}catch(e){}if(DB&&DBP){mem[k]=null;dbPush(k);delete mem[k]}}
 };
+/* el perfil queda abierto en este móvil hasta tocar 🔒 */
+const keep={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const sess={get(k){try{return sessionStorage.getItem(k)}catch(e){return null}},set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}},del(k){try{sessionStorage.removeItem(k)}catch(e){}}};
 
 /* ---------- helpers ---------- */
@@ -265,10 +267,10 @@ async function onKey(k){
     profiles.push(prof);saveProfiles();S.pin="";unlock(prof);
   }
 }
-function unlock(p){P=p;D=loadData(p.id);S.pin="";S.pin1="";S.lockStep=null;sess.set("cc_open",p.id);S.view="inicio";S.month=curMonth();render();
+function unlock(p){P=p;D=loadData(p.id);S.pin="";S.pin1="";S.lockStep=null;keep.set("cc_open",p.id);S.view="inicio";S.month=curMonth();render();
   if(!D.accounts.length)setTimeout(()=>accountSheet(null,true),250);
 }
-function lock(){P=null;D=null;sess.del("cc_open");S.lockStep=null;S.pin="";renderLock()}
+function lock(){P=null;D=null;keep.del("cc_open");S.lockStep=null;S.pin="";renderLock()}
 
 /* ================= MAIN ================= */
 function render(){
@@ -666,7 +668,7 @@ document.addEventListener("keydown",e=>{
 });
 
 /* ---------- start ---------- */
-const open=sess.get("cc_open");const op=open&&profiles.find(p=>p.id===open);
+const open=keep.get("cc_open")||sess.get("cc_open");const op=open&&profiles.find(p=>p.id===open);
 if(op)unlock(op);else renderLock();
 (async()=>{try{
   const w=window.claude;if(!w||!w.use)return;
